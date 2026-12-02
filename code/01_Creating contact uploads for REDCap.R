@@ -1,5 +1,7 @@
 # Version: 2.0
 # Date of last update: 19/10/2026
+# Edited by Dorothy GRPHU 1/12/2026
+
 
 # Importing facility contact lists and matching to existing REDCap IDs
 
@@ -14,9 +16,35 @@ pacman::p_load(
   keyring
 )
 
-# Import caselist - ensure most upto date version
+# search both local and SharePoint-synced folders
+base_path <- file.path("C:", "Users", Sys.getenv("USERNAME"))
+
+# helper function to find files dynamically
+find_data_file <- function(pattern, search_dir) {
+  files <- list.files(path = search_dir, 
+                      pattern = pattern, 
+                      recursive = TRUE, 
+                      full.names = TRUE)
+  
+  if (length(files) == 0) {
+    stop(paste("File not found for pattern:", pattern))
+  } else if (length(files) > 1) {
+    warning(paste("Multiple files found for", pattern, "- using the first one found."))
+  }
+  
+  return(files[1])
+}
+
+uname<-Sys.getenv("USERNAME")
+
+contacts_raw_file<-find_data_file("AI_contact_upload_template_test\\.csv$", base_path)
+
+dir_path<-dirname(dirname(contacts_raw_file))
+
+
+# Import caselist - ensure most up to date version
 ## As per Work instructions Section 11.2 (a) update line below to reflect the name of your new import .csv ##
-dat_contacts_facility_ip1 <- read.csv(here::here("raw_data", "test_AI_contact_upload_gvphu_sept2026_test_2.csv"))
+dat_contacts_facility_ip1 <- read.csv(contacts_raw_file)
 
 # Set up the Keyring to store your API
 ## As per Work instructions Section 9 - see how to set up your API keyring for safe API handling##
@@ -25,7 +53,7 @@ dat_contacts_facility_ip1 <- read.csv(here::here("raw_data", "test_AI_contact_up
 
 # Import updated REDCap data from API or adapt to be from a recent export
 ## As per Work instructions Section 9.4 update line below to reflect url for your REDCap server ##
-url <- "https://redcap.gvhealth.org.au/redcap/api/" 
+url <- "https://redcap.lrh.com.au/api/" 
 formData <- list("token"=keyring::key_get("hpai_redcap_token"),
                  content='record',
                  action='export',
@@ -41,6 +69,11 @@ formData <- list("token"=keyring::key_get("hpai_redcap_token"),
 )
 response <- httr::POST(url, body = formData, encode = "form")
 redcap <- httr::content(response)
+
+# Confirmed correct API endpoint via REDCap API Playground.
+# Successful connection should return status code 200.
+response$status_code 
+
 
 # If REDCap is completely empty, create a skeleton dataframe
 if (is.null(redcap) || nrow(as.data.frame(redcap)) == 0) {
@@ -129,6 +162,8 @@ redcap <- redcap %>%
     ))
   )
 
+
+
 dat_contacts_facility_ip1 <- dat_contacts_facility_ip1 %>%
   left_join(redcap,
             by = c("contact_name", "phone_formatted")) # Matches by phone and contact number
@@ -152,8 +187,8 @@ dat_contacts_facility_ip1_new <- dat_contacts_facility_ip1_new %>%
     email = str_trim(email),
     email = case_when(
     ## As per Work instructions Section 11.2 (B) update line/S below to reflect the default email you'd like to use ##
-    is.na(email) ~ "PHUepi.analytics@gvhealth.org.au", # email can't be missing to get a unique link, using EPI email as default
-    email == "" ~ "PHUepi.analytics@gvhealth.org.au",
+    is.na(email) ~ "grphu.epi@lrh.com.au", # email can't be missing to get a unique link, using EPI email as default
+    email == "" ~ "grphu.epi@lrh.com.au",
     !is.na(email) ~ email
   )) %>%
   select(record_id, everything(), -triage_yn_ip1, -phone_formatted, -contact_name)
@@ -161,8 +196,25 @@ dat_contacts_facility_ip1_new <- dat_contacts_facility_ip1_new %>%
 # Export .csv to import into REDCap
 timestamp <- format(Sys.time(), "%Y-%m-%d_%H-%M-%S")
 
+# output_dir <- file.path("outputs")
+
+dir.create(
+  dir_path,
+  showWarnings = FALSE,
+  recursive = TRUE
+)
+
 write.csv(
   dat_contacts_facility_ip1_new,
-  here::here("outputs", paste0("import_to_redcap_for_triage_", format(Sys.time(), "%Y%m%d_%H%M"), ".csv")),
+  file.path(
+    dir_path,
+    "outputs",
+    paste0(
+      "TEST_REDCap_Import_",
+      format(Sys.time(), "%Y%m%d_%H%M"),
+      ".csv"
+    )
+  ),
   row.names = FALSE
 )
+
