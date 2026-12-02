@@ -1,5 +1,6 @@
 # Version: 2.0
 # Date of last update: 18/11/2026
+# Edited by Dorothy GRPHU 1/12/2026
 
 # Merging the unique links and contact details from RedCap to input to SMS messaging system
 # For triage survey
@@ -15,9 +16,35 @@ pacman::p_load(
   ggplot2
 )
 
+
+# Search local and SharePoint-synchronised folders for input files.
+
+base_path <- file.path("C:", "Users", Sys.getenv("USERNAME"))
+
+find_data_file <- function(pattern, search_dir) {
+  files <- list.files(
+    path = search_dir,
+    pattern = pattern,
+    recursive = TRUE,
+    full.names = TRUE)
+  
+  if (length(files) == 0) {
+    stop(paste("File not found for pattern:", pattern))
+  } else if (length(files) > 1) {
+    warning(
+      paste(
+        "Multiple files found for",
+        pattern,
+        "- using the first one found."))
+  }
+  
+  return(files[1])
+}
+
+
 # Import updated REDCap data from API or adapt to be from a recent export
 
-url <- "https://redcap.gvhealth.org.au/redcap/api/"
+url <- "https://redcap.lrh.com.au/api/"
 formData <- list("token"=keyring::key_get("hpai_redcap_token"),
                  content='record',
                  action='export',
@@ -34,16 +61,71 @@ formData <- list("token"=keyring::key_get("hpai_redcap_token"),
 response <- httr::POST(url, body = formData, encode = "form")
 redcap <- httr::content(response)
 
+response$status_code 
+
+# Pull IP1 name from the @SETVALUE annotation in REDCap metadata (update for IP2 etc)
+
+metadata_form <- list(
+  token = keyring::key_get("hpai_redcap_token"),
+  content = "metadata",
+  format = "json",
+  returnFormat = "json"
+)
+
+metadata_response <- httr::POST(
+  url,
+  body = metadata_form,
+  encode = "form"
+)
+
+metadata <- httr::content(
+  metadata_response,
+  as = "text",
+  encoding = "UTF-8"
+) %>%
+  jsonlite::fromJSON() %>%
+  as_tibble()
+
+
+# Extract the value from:
+# @SETVALUE='Apple Farm'
+
+ip1_name <- metadata %>%
+  filter(field_name == "ip_name_ip1") %>%
+  pull(field_annotation) %>%
+  stringr::str_match(
+    "@SETVALUE\\s*=\\s*['\"]([^'\"]+)['\"]"
+  ) %>%
+  .[, 2]
+
+
+# Stop if the IP1 name cannot be found
+if (length(ip1_name) != 1 || is.na(ip1_name) || ip1_name == "") {
+  stop(
+    "The IP1 name could not be extracted from the @SETVALUE annotation for ip_name_ip1."
+  )
+}
+
+
+
 contact_dat <- redcap %>%
   select(
     record_id,
     phone_contact_list,
-    first_name_contact_list, 
-    triage_yn_ip1) # Add other triage ip sites as needed
+    first_name_contact_list,
+    triage_yn_ip1
+  ) %>%
+  mutate(
+    ip_name_ip1 = ip1_name
+  ) # Add other triage ip sites as needed
+
 
 # Import REDCap unique survey link
 ## As per Work instructions Section 11.8 (a) update line below to reflect the name of your new import .csv ##
-link_dat <- read.csv(here::here("raw_data", "HPAIExposureManagementV2_Participants_2026-11-18_0850_triage_link.csv")) # Update with most recent version
+participant_file <- find_data_file(
+  "HPAIToolV2Current_Participants_2026-12-02_1316.csv$",base_path)
+
+link_dat <- read.csv(participant_file)
 
 
 link_dat <- link_dat %>%
@@ -58,15 +140,72 @@ merged_data <- left_join(contact_dat, link_dat, by = "record_id")
 # Filter to send triage out if any triage exposure Qs are missing
 ## As per Work instructions Section 11.8 (b) update chunk below to reflect format required for your SMS system ##
 
-genesis <- merged_data %>%
-  #filter(is.na(triage_yn_ip1) | is.na(triage_yn_ip2)) %>% # Use this when second IP included and expand as additional IPs added
+grphu_sms_distribution <- merged_data %>%
+  
+  # When additional infected premises are included, update logic accordingly
+  # filter(is.na(exposure_ip1_yn) | is.na(exposure_ip2_yn)) %>%
+  
   filter(is.na(triage_yn_ip1)) %>%
-  select(first_name_contact_list, phone_contact_list, survey_link) %>%
-  mutate(contact_number = paste0("+", phone_contact_list)) %>% # Format phone number for genesis
-  filter(contact_number != "+NA") %>%
-  mutate(contact_name = str_to_title(first_name_contact_list))
+  
+  select(
+    first_name_contact_list,
+    phone_contact_list,
+    survey_link,
+    ip_name_ip1
+  ) %>%
+  
+  # Format phone number for SMS delivery
+  mutate(phone_contact_list = paste0("+", phone_contact_list)) %>%
+  
+  filter(phone_contact_list != "+NA") %>%
+  
+  mutate(
+    first_name_contact_list = str_to_title(first_name_contact_list),
+    
+    # Create Telstra SMS gateway address for email-to-SMS distribution.
+    sms_email = paste0(
+      phone_contact_list,
+      "@sms.tim.telstra.com"
+      )
+  )
 
-## Export sheet ready for genesis
-### Note if you open this excel sheet the contact number formatting breaks - check in R not in excel ### 
+library(openxlsx)
 
-write.csv(genesis, file = here::here("outputs", paste0("sms_list_triage_", format(Sys.time(), "%Y%m%d_%H%M"), ".csv")), row.names = FALSE)
+timestamp <- format(Sys.time(), "%Y%m%d_%H%M")
+
+output_dir <- file.path(dir_path, "outputs")
+
+# Save CSV
+write.csv(
+  grphu_sms_distribution,
+  file.path(
+    output_dir,
+    paste0("grphu_sms_distribution_", timestamp, ".csv")
+  ),
+  row.names = FALSE
+)
+
+# STOP HERE: Open and check the file before proceeding (two files created csv for archiving and xlsx linked to power automate query which is overwritten each time its run).
+
+# Create workbook
+wb <- createWorkbook()
+
+addWorksheet(wb, "SMS")
+
+writeDataTable(
+  wb,
+  sheet = "SMS",
+  x = grphu_sms_distribution,
+  tableName = "SMS_Distribution"
+)
+
+# Save Excel workbook
+saveWorkbook(
+  wb,
+  file = file.path(
+    output_dir,
+    "HPAI_sms_distribution_triage.xlsx"
+  ),
+  overwrite = TRUE
+)
+
