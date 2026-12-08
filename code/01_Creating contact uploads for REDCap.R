@@ -1,5 +1,5 @@
-# Version: 2.0
-# Date of last update: 19/10/2026
+# Version: 2.1
+# Date of last update: 8/12/2026
 
 # Importing facility contact lists and matching to existing REDCap IDs
 
@@ -16,7 +16,7 @@ pacman::p_load(
 
 # Import caselist - ensure most upto date version
 ## As per Work instructions Section 11.2 (a) update line below to reflect the name of your new import .csv ##
-dat_contacts_facility_ip1 <- read.csv(here::here("raw_data", "test_AI_contact_upload_gvphu_sept2026_test_2.csv"))
+dat_contacts_facility_ip1 <- read.csv(here::here("raw_data", "test_AI_contact_upload_gvphu_nov2026_test.csv"))
 
 # Set up the Keyring to store your API
 ## As per Work instructions Section 9 - see how to set up your API keyring for safe API handling##

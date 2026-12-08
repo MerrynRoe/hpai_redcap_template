@@ -28,7 +28,7 @@ execute:
 #| message: false
 #| warning: false
 
-# Version: 2
+# Version: 2.1
 # Date of last update: 18/11/2026
 
 pacman::p_load(tidyverse,
