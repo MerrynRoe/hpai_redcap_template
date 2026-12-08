@@ -1,5 +1,5 @@
-# Version: 2.0
-# Date of last update: 18/11/2026
+# Version: 2.1
+# Date of last update: 8/12/2026
 
 # Cleaning ahead of data analyses, bulk uploads and reporting
 
@@ -111,7 +111,7 @@ dat_clean %>%
 for (ip in ip_sites) {
   
   symptom_cols <- paste0("symptoms_", ip, "___", c(1:6, 99))
-  none_col <- paste0("symptoms_", ip, "___98")
+  none_col <- paste0("symptoms_", ip, "___98") # 98 = 'None of the above'
   
   dat_clean[[paste0("symptoms_any_", ip)]] <- case_when(
     
@@ -127,13 +127,16 @@ for (ip in ip_sites) {
 dat_clean <- dat_clean %>%
   mutate(
     symptoms_fu_any = case_when(
-      symptoms_fu___98 == 1 ~ 0,
+      symptoms_fu___98 == 1 ~ 0, # 98 == 'None of the above'
       rowSums(across(all_of(paste0("symptoms_fu___", c(1:6, 99))) ) == 1, na.rm = TRUE) > 0 ~ 1,
       TRUE ~ NA_real_
     )
   )
   
-
+## Check for symptom vars
+# dat_clean %>%
+#   select(starts_with("symptoms")) %>%
+#   view()
 
 # Create a QA list of REDCap ID where exposure_risk_label_ip1 =! exposure_risk_calculated_ip1 for each IP 
 # Use this to check the REDCap calculation matches the R calculation
