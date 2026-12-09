@@ -17,10 +17,10 @@ pacman::p_load(
 source(here::here("code", "03_Cleaning for reporting and PHESS.R"))
 
 
-# Don't forget to check your data!
-dat_clean %>%
-  #select(record_id, sms_consent, contains("exposure_date")) %>%
-  view()
+# # Don't forget to check your data!
+# dat_clean %>%
+#   #select(record_id, sms_consent, contains("exposure_date")) %>%
+#   view()
 
 # Cleaning further
 contact_dat <- dat_clean %>%
@@ -57,7 +57,7 @@ contact_dat <- contact_dat %>%
 # REDCap unique survey link
 ## As per Work instructions Section 12.3 (a) update line below to reflect updated .csv ##
 ## remember to name the export '_fu_link' to avoid confusion ##
-link_dat <- read.csv(here::here("raw_data", "HPAIExposureManagementSept2026_Participants_2026-09-03_1108_fu_link.csv")) # Update with most recent version
+link_dat <- read.csv(here::here("raw_data", "HPAIExposureManagementV21_Participants_2026-12-10_0913_fu_link.csv")) # Update with most recent version
 
 link_dat <- link_dat %>%
   clean_names() %>%
