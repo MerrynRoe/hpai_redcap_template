@@ -1,5 +1,5 @@
-# Version: 2.0
-# Date of last update: 18/11/2026
+# Version: 2.1
+# Date of last update: 8/12/2026
 
 # Merging the unique links and contact details from RedCap to input to SMS messaging system
 # For triage survey

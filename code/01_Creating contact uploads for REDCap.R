@@ -1,5 +1,5 @@
-# Version: 2.0
-# Date of last update: 19/10/2026
+# Version: 2.1
+# Date of last update: 8/12/2026
 
 # Importing facility contact lists and matching to existing REDCap IDs
 
@@ -131,7 +131,7 @@ redcap <- redcap %>%
 
 dat_contacts_facility_ip1 <- dat_contacts_facility_ip1 %>%
   left_join(redcap,
-            by = c("contact_name", "phone_formatted")) # Matches by phone and contact number
+            by = c("contact_name", "phone_formatted")) # Matches by phone and contact name
 
 # Only upload new cases
 dat_contacts_facility_ip1_new <- dat_contacts_facility_ip1 %>%
