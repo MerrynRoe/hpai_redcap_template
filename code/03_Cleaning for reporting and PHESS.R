@@ -18,7 +18,7 @@ ip_sites <- c("ip1", "ip2") # Make sure you update this line whenever you add an
 
 # Import updated REDCap data from API or adapt to be from a recent export
 
-url <- "https://redcap.gvhealth.org.au/redcap/api/"
+url <- "https://redcap.lrh.com.au/api/"
 formData <- list("token"=keyring::key_get("hpai_redcap_token"),
                  content='record',
                  action='export',

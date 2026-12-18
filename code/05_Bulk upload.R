@@ -3,17 +3,57 @@
 
 # Pulling all vars required for DH bulk upload template + formatting
 
-source(here::here("code", "03_cleaning for reporting and PHESS.R"))
+# SET UP SHARED PROJECT DIRECTORY --------------------------------------
+# Automatically locates the SharePoint project folder for each user.
+# Only update the project folder name if using a different project.
+
+base_path <- file.path("C:", "Users", Sys.getenv("USERNAME"))
+
+project_dirs <- list.dirs(
+  path = base_path,
+  recursive = TRUE,
+  full.names = TRUE
+)
+
+project_dirs <- project_dirs[
+  basename(project_dirs) == "hpai_redcap_template_v2.1" &
+    grepl("GippslandHealthAlliance", project_dirs, fixed = TRUE)
+]
+
+if (length(project_dirs) == 0) {
+  stop("Shared SharePoint project folder not found.")
+}
+
+if (length(project_dirs) > 1) {
+  stop("Multiple matching project folders found. Check SharePoint sync locations.")
+}
+
+project_dir <- project_dirs[1]
+
+# Set input and output directories
+input_dir <- file.path(project_dir, "raw_data")
+output_dir <- file.path(project_dir, "outputs")
+
+# Create outputs folder if needed
+dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
+
+# RUN PREVIOUS CLEANING -----------------------------------------------
+
+source(file.path(
+  project_dir,
+  "code",
+  "03_Cleaning for reporting and PHESS.R"
+))
 
 # Find all previous bulk uploads
 ## IMPORTANT! Ensure any "phess_bulk_upload_".csv's in this folder that have NOT ##
 ## been bulk uploaded to PHESS are moved to another folder structure or deleted ##
 
 previous_files <- list.files(
-  here::here("outputs"),
+  path = output_dir,
   pattern = "^phess_bulk_upload_\\d{8}.*\\.csv$",
   full.names = TRUE
-) 
+)
 
 # Extract previously uploaded record_ids
 previous_record_ids <-
@@ -49,11 +89,11 @@ for (ip in ip_sites) {
   dat_clean <- dat_clean %>%
     mutate(
         first_name = coalesce(
-          na_if(.data[[paste0("first_name_", ip)]], ""),
+          na_if(as.character(.data[[paste0("first_name_", ip)]]), ""),
           first_name_contact_list
         ),
         last_name = coalesce(
-          na_if(.data[[paste0("last_name_", ip)]], ""),
+          na_if(as.character(.data[[paste0("last_name_", ip)]]), ""),
           last_name_contact_list
         ),
       birth_date = coalesce(
@@ -181,6 +221,17 @@ bulk_upload <- dat_clean %>%
     stop("No new records to upload.")
   }
 
-write.csv(bulk_upload, file = here::here("outputs", paste0("phess_bulk_upload_", format(Sys.time(), "%Y%m%d_%H%M"), ".csv")), 
-          row.names = FALSE,
-          na = "")
+# EXPORT PHESS BULK UPLOAD ---------------------------------------------
+
+# Timestamp down to seconds
+timestamp <- format(Sys.time(), "%Y%m%d_%H%M%S")
+
+write.csv(
+  bulk_upload,
+  file.path(
+    output_dir,
+    paste0("phess_bulk_upload_", timestamp, ".csv")
+  ),
+  row.names = FALSE,
+  na = ""
+)

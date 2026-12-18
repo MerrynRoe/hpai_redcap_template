@@ -14,40 +14,74 @@ pacman::p_load(
   keyring
 )
 
-# search both local and SharePoint-synced folders
+# SET UP SHARED PROJECT DIRECTORY --------------------------------------
+# Automatically locates the SharePoint project folder for each user.
+# Only update the project folder name if using a different project.
+
 base_path <- file.path("C:", "Users", Sys.getenv("USERNAME"))
 
-# helper function to find files dynamically
-find_data_file <- function(pattern, search_dir) {
-  files <- list.files(path = search_dir, 
-                      pattern = pattern, 
-                      recursive = TRUE, 
-                      full.names = TRUE)
-  
-  if (length(files) == 0) {
-    stop(paste("File not found for pattern:", pattern))
-  } else if (length(files) > 1) {
-    warning(paste("Multiple files found for", pattern, "- using the first one found."))
-  }
-  
-  return(files[1])
+project_dirs <- list.dirs(
+  path = base_path,
+  recursive = TRUE,
+  full.names = TRUE
+)
+
+project_dirs <- project_dirs[
+  basename(project_dirs) == "hpai_redcap_template_v2.1" &
+    grepl("GippslandHealthAlliance", project_dirs, fixed = TRUE)
+]
+
+if (length(project_dirs) == 0) {
+  stop("Shared SharePoint project folder not found.")
 }
 
-uname<-Sys.getenv("USERNAME")
+if (length(project_dirs) > 1) {
+  stop("Multiple matching project folders found. Check SharePoint sync locations.")
+}
 
-contacts_raw_file<-find_data_file("AI_contact_upload_template_test\\.csv$", base_path)
+project_dir <- project_dirs[1]
 
-dir_path<-dirname(dirname(contacts_raw_file))
+# Set input and output directories
+input_dir <- file.path(project_dir, "raw_data")
+output_dir <- file.path(project_dir, "outputs")
+
+# Create outputs folder if needed
+dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
 
 
-# Import caselist - ensure most up to date version
-## As per Work instructions Section 11.2 (a) update line below to reflect the name of your new import .csv ##
+# FIND AND IMPORT INPUT FILE -------------------------------------------
+# USER INPUT REQUIRED: Update the filename below for each new contact list.
+# Searches the raw_data folder and selects the most recently modified
+# matching file if multiple files match.
+
+# Specify filename or filename pattern
+file_pattern <- "AI_contact_upload_template.*\\.csv$"
+
+# Find matching files
+contact_files <- list.files(
+  path = input_dir,
+  pattern = file_pattern,
+  full.names = TRUE
+)
+
+if (length(contact_files) == 0) {
+  stop("No matching contact upload files found in: ", input_dir)
+}
+
+# Select most recently modified matching file
+contacts_raw_file <- contact_files[
+  which.max(file.info(contact_files)$mtime)
+]
+
+message("Importing contact list: ", contacts_raw_file)
+
+# Import caselist
 dat_contacts_facility_ip1 <- read.csv(contacts_raw_file)
 
 # Set up the Keyring to store your API
 ## As per Work instructions Section 9 - see how to set up your API keyring for safe API handling##
 # Run the line below just once per machine, add a hash '#' to start of line after it has been run for the first time
-#keyring::key_set("hpai_redcap_token")
+# keyring::key_set("hpai_redcap_token")
 
 # Import updated REDCap data from API or adapt to be from a recent export
 ## As per Work instructions Section 9.4 update line below to reflect url for your REDCap server ##
@@ -116,7 +150,7 @@ dat_contacts_facility_ip1 <- dat_contacts_facility_ip1 %>%
       { ifelse(str_starts(., "4"), paste0("61", .), .) } # add "61" if missing
   ) %>%
   mutate(contact_name = str_to_lower(first_name)) %>% # Create a name to use on the SMS's 'contact name'
-  select(contact_name, phone_formatted, email)
+  select(contact_name, last_name, phone_formatted, email, contact_list_ip1_yn)
 
 # Ensure columns exist, even when REDCap is empty
 required_vars <- c(
@@ -179,7 +213,8 @@ dat_contacts_facility_ip1_new <- dat_contacts_facility_ip1_new %>%
     )
   ) %>%
   mutate(
-    first_name_contact_list = str_to_title(contact_name),   # Capitalise first letter
+    first_name_contact_list = str_to_title(contact_name), 
+    last_name_contact_list = str_to_title(last_name), # Capitalise first letter
     phone_contact_list = phone_formatted,
     contact_upload_date = format(Sys.Date(), "%d/%m/%Y"), # Used for PHESS bulk upload event_date
     email = str_trim(email),
@@ -191,28 +226,22 @@ dat_contacts_facility_ip1_new <- dat_contacts_facility_ip1_new %>%
   )) %>%
   select(record_id, everything(), -triage_yn_ip1, -phone_formatted, -contact_name)
 
-# Export .csv to import into REDCap
-timestamp <- format(Sys.time(), "%Y-%m-%d_%H-%M-%S")
 
-# output_dir <- file.path("outputs")
+# EXPORT CSV FOR REDCAP IMPORT -------------------------------------------
 
-dir.create(
-  dir_path,
-  showWarnings = FALSE,
-  recursive = TRUE
-)
+# Generate timestamp for output filename
+timestamp <- format(Sys.time(), "%Y%m%d_%H%M%S")
 
+# Save output file to shared SharePoint outputs folder
 write.csv(
   dat_contacts_facility_ip1_new,
   file.path(
-    dir_path,
-    "outputs",
-    paste0(
-      "TEST_REDCap_Import_",
-      format(Sys.time(), "%Y%m%d_%H%M"),
-      ".csv"
-    )
+    output_dir,
+    paste0("REDCap_Import_", timestamp, ".csv")
   ),
   row.names = FALSE
 )
+
+message("REDCap import file saved to: ",
+        file.path(output_dir, paste0("REDCap_Import_", timestamp, ".csv")))
 

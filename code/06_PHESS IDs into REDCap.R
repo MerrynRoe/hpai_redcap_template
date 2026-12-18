@@ -35,9 +35,43 @@ pacman::p_load(
   janitor        # to clean column names
 )
 
+# SET UP SHARED PROJECT DIRECTORY --------------------------------------
+# Automatically locates the SharePoint project folder for each user.
+# Only update the project folder name if using a different project.
+
+base_path <- file.path("C:", "Users", Sys.getenv("USERNAME"))
+
+project_dirs <- list.dirs(
+  path = base_path,
+  recursive = TRUE,
+  full.names = TRUE
+)
+
+project_dirs <- project_dirs[
+  basename(project_dirs) == "hpai_redcap_template_v2.1" &
+    grepl("GippslandHealthAlliance", project_dirs, fixed = TRUE)
+]
+
+if (length(project_dirs) == 0) {
+  stop("Shared SharePoint project folder not found.")
+}
+
+if (length(project_dirs) > 1) {
+  stop("Multiple matching project folders found. Check SharePoint sync locations.")
+}
+
+project_dir <- project_dirs[1]
+
+# Set input and output directories
+input_dir <- file.path(project_dir, "raw_data")
+output_dir <- file.path(project_dir, "outputs")
+
+# Create outputs folder if needed
+dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
+
 ### 1. INPUT DATA
-txt.filename <- "1785736554240_phess_bulk_upload_20260803 V2_AF_result.txt"   # adjust filename of input
-txt.line.vector  <- readLines(here("raw_data",txt.filename), warn = FALSE)
+txt.filename <- "1785736554240_phess_bulk_upload_20260803 V2_AF_result.txt"   # USER IMPUT REQUIRIED: adjust filename of input
+txt.line.vector <- readLines(file.path(input_dir, txt.filename), warn = FALSE)
 
 ### 2. EXTRACT FIELDS
 
@@ -67,7 +101,31 @@ ROSTER_IMPORT_CASE_LIST <- ROSTER_IMPORT_CASE_LIST[!is.na(ROSTER_IMPORT_CASE_LIS
 ## TODO - add mobile / contact number in for better matching specificity? ##
 
 ## Run REDCap cleaning for most upto date REDCap data
-source(here::here("code", "04_cleaning for reporting and PHESS.R"))
+source(file.path(project_dir, "code","03_Cleaning for reporting and PHESS.R"))
+
+# CREATE NAME VARIABLES FOR PHESS MATCHING ------------------------------
+# Prioritise names provided during triage, falling back to contact list names.
+# Automatically includes all IP sites defined in Script 03.
+
+dat_clean <- dat_clean %>%
+  mutate(
+    first_name = first_name_contact_list,
+    last_name = last_name_contact_list
+  )
+
+for (ip in ip_sites) {
+  dat_clean <- dat_clean %>%
+    mutate(
+      first_name = coalesce(
+        na_if(as.character(.data[[paste0("first_name_", ip)]]), ""),
+        first_name
+      ),
+      last_name = coalesce(
+        na_if(as.character(.data[[paste0("last_name_", ip)]]), ""),
+        last_name
+      )
+    )
+}
 
 ## Check for any First / Last name duplicates in both datasets
 # # IMPORTANT ! Ensure duplicates are removed from data sources (REDCap / PHESS) before progressing
@@ -144,7 +202,7 @@ if (nrow(unmatched_phess) > 0) {
 }
 
 ## Export ready for REDCap import
-output.file <- here("outputs", paste0("PHESS import event name links ", format(Sys.Date(), "%d%m%Y"), ".csv"))
+output.file <- file.path(output_dir, paste0("PHESS import event name links ", format(Sys.Date(), "%d%m%Y"), ".csv"))
 
 write.csv(
   dat_clean_joined,

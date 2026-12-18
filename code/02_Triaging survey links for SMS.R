@@ -16,29 +16,39 @@ pacman::p_load(
 )
 
 
-# Search local and SharePoint-synchronised folders for input files.
+# SET UP SHARED PROJECT DIRECTORY --------------------------------------
+# Automatically locates the SharePoint project folder for each user.
+# Only update the project folder name if using a different project.
 
 base_path <- file.path("C:", "Users", Sys.getenv("USERNAME"))
 
-find_data_file <- function(pattern, search_dir) {
-  files <- list.files(
-    path = search_dir,
-    pattern = pattern,
-    recursive = TRUE,
-    full.names = TRUE)
-  
-  if (length(files) == 0) {
-    stop(paste("File not found for pattern:", pattern))
-  } else if (length(files) > 1) {
-    warning(
-      paste(
-        "Multiple files found for",
-        pattern,
-        "- using the first one found."))
-  }
-  
-  return(files[1])
+project_dirs <- list.dirs(
+  path = base_path,
+  recursive = TRUE,
+  full.names = TRUE
+)
+
+project_dirs <- project_dirs[
+  basename(project_dirs) == "hpai_redcap_template_v2.1" &
+    grepl("GippslandHealthAlliance", project_dirs, fixed = TRUE)
+]
+
+if (length(project_dirs) == 0) {
+  stop("Shared SharePoint project folder not found.")
 }
+
+if (length(project_dirs) > 1) {
+  stop("Multiple matching project folders found. Check SharePoint sync locations.")
+}
+
+project_dir <- project_dirs[1]
+
+# Set input and output directories
+input_dir <- file.path(project_dir, "raw_data")
+output_dir <- file.path(project_dir, "outputs")
+
+# Create outputs folder if needed
+dir.create(output_dir, showWarnings = FALSE, recursive = TRUE)
 
 
 # Import updated REDCap data from API or adapt to be from a recent export
@@ -85,18 +95,14 @@ metadata <- httr::content(
   jsonlite::fromJSON() %>%
   as_tibble()
 
-
 # Extract the value from:
-# @SETVALUE='Apple Farm'
+# @SETVALUE="Apple Farm"
 
 ip1_name <- metadata %>%
   filter(field_name == "ip_name_ip1") %>%
   pull(field_annotation) %>%
-  stringr::str_match(
-    "@SETVALUE\\s*=\\s*['\"]([^'\"]+)['\"]"
-  ) %>%
-  .[, 2]
-
+  stringr::str_match('@SETVALUE\\s*=\\s*"([^"]+)"') %>%
+.[, 2]
 
 # Stop if the IP1 name cannot be found
 if (length(ip1_name) != 1 || is.na(ip1_name) || ip1_name == "") {
@@ -104,8 +110,6 @@ if (length(ip1_name) != 1 || is.na(ip1_name) || ip1_name == "") {
     "The IP1 name could not be extracted from the @SETVALUE annotation for ip_name_ip1."
   )
 }
-
-
 
 contact_dat <- redcap %>%
   select(
@@ -119,13 +123,32 @@ contact_dat <- redcap %>%
   ) # Add other triage ip sites as needed
 
 
-# Import REDCap unique survey link
-## As per Work instructions Section 11.8 (a) update line below to reflect the name of your new import .csv ##
-participant_file <- find_data_file(
-  "HPAIToolV2Current_Participants_2026-12-02_1316.csv$",base_path)
+# FIND AND IMPORT REDCAP PARTICIPANT LINKS ------------------------------
+# USER INPUT REQUIRED: Update the filename pattern if needed.
+# Searches raw_data and selects the most recently modified matching file.
 
+file_pattern <- "HPAIToolV21_Participants_.*\\.csv$"
+
+# Find matching files
+participant_files <- list.files(
+  path = input_dir,
+  pattern = file_pattern,
+  full.names = TRUE
+)
+
+if (length(participant_files) == 0) {
+  stop("No matching REDCap participant files found in: ", input_dir)
+}
+
+# Select most recently modified matching file
+participant_file <- participant_files[
+  which.max(file.info(participant_files)$mtime)
+]
+
+message("Importing REDCap participant links: ", participant_file)
+
+# Import participant links
 link_dat <- read.csv(participant_file)
-
 
 link_dat <- link_dat %>%
   clean_names() %>%
@@ -168,11 +191,12 @@ grphu_sms_distribution <- merged_data %>%
       )
   )
 
+# EXPORT SMS DISTRIBUTION FILES ----------------------------------------
+
 library(openxlsx)
 
-timestamp <- format(Sys.time(), "%Y%m%d_%H%M")
-
-output_dir <- file.path(dir_path, "outputs")
+# Timestamp down to seconds
+timestamp <- format(Sys.time(), "%Y%m%d_%H%M%S")
 
 # Save CSV
 write.csv(
